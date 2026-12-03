@@ -249,7 +249,14 @@ $depsBlock
 """.trimStart()
 
         files["app/proguard-rules.pro"] = "# ProGuard rules for $appName\n"
-        files.putAll(githubWorkflowSupportFiles(appName = appName, description = tpl.tagline))
+        files.putAll(
+            githubWorkflowSupportFiles(
+                appName = appName,
+                description = tpl.tagline,
+                compileSdk = targetSdk,
+                buildToolsVersion = "$targetSdk.0.0"
+            )
+        )
 
         files["app/src/main/AndroidManifest.xml"] = """
 <?xml version="1.0" encoding="utf-8"?>
@@ -499,7 +506,12 @@ public class MainActivity extends AppCompatActivity {
 """.trimStart()
     }
 
-    fun githubWorkflowSupportFiles(appName: String, description: String): Map<String, String> {
+    fun githubWorkflowSupportFiles(
+        appName: String,
+        description: String,
+        compileSdk: Int = 35,
+        buildToolsVersion: String = "$compileSdk.0.0"
+    ): Map<String, String> {
         val d = '$'
         val workflowYml = """
 name: Android APK and AAB Build
@@ -528,7 +540,14 @@ jobs:
           java-version: '17'
 
       - name: Set Up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Required Android SDK Platform and Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-$compileSdk" "build-tools;$buildToolsVersion"
 
       - name: Set Up Gradle
         uses: gradle/actions/setup-gradle@v4
