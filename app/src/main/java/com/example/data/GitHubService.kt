@@ -587,4 +587,31 @@ class GitHubService(
             ExtractedGitHubArtifacts(apkFile = extractedApk, aabFile = extractedAab)
         }
     }
+
+    suspend fun downloadRepositorySourceZip(
+        token: String,
+        owner: String,
+        repo: String,
+        branch: String = "main"
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeBranch = branch.trim().ifBlank { "main" }
+            val encodedBranch = URLEncoder.encode(safeBranch, "UTF-8")
+            val req = requestBuilder("$API_BASE/repos/$owner/$repo/zipball/$encodedBranch", token)
+                .get()
+                .build()
+            val buildsRoot = File(context.filesDir, "builds/github_src").apply { mkdirs() }
+            val safeRepo = repo.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val dest = File(buildsRoot, "${safeRepo}-${safeBranch}-source.zip")
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Source ZIP download failed (${resp.code})")
+                }
+                resp.body?.byteStream()?.use { input ->
+                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Empty repository source ZIP stream")
+            }
+            dest
+        }
+    }
 }

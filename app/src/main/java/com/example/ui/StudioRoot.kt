@@ -37,11 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,13 +59,13 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.core.StudioPreferences
 import com.example.data.AiStudioService
-import com.example.data.FirestoreStudioRepository
 import com.example.data.GitHubService
 import com.example.data.GradleBuildRunner
+import com.example.data.LocalStudioRepository
 import com.example.data.ProjectFileManager
 import com.example.data.SigningManager
+import com.example.data.StudioDatabase
 import com.example.ui.screens.AiBuilderScreen
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CodeEditorScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.LivePreviewAndBuildScreen
@@ -79,10 +76,6 @@ import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.StudioCharcoal
 import com.example.ui.theme.StudioObsidian
 import com.example.ui.theme.StudioSurfaceElevated
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 object StudioRoutes {
     const val HOME = "home"
@@ -102,48 +95,29 @@ private data class BottomNavDest(
 
 @Composable
 fun StudioAppRoot() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-    } else {
-        key(user.uid) {
-            AuthenticatedStudioShell(currentUserId = user.uid)
-        }
-    }
+    StudioShell()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthenticatedStudioShell(currentUserId: String) {
+private fun StudioShell() {
     val studioViewModel: StudioViewModel = viewModel(
-        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                val dao = StudioDatabase.getInstance(app).studioDao()
                 val fileManager = ProjectFileManager(app)
                 val signingManager = SigningManager(app)
                 val buildRunner = GradleBuildRunner(app, fileManager, signingManager)
                 StudioViewModel(
                     appContext = app,
-                    repository = FirestoreStudioRepository(db),
+                    repository = LocalStudioRepository(dao),
                     fileManager = fileManager,
                     aiService = AiStudioService(),
                     signingManager = signingManager,
                     buildRunner = buildRunner,
                     gitHubService = GitHubService(app, buildRunner),
-                    preferences = StudioPreferences(app),
-                    currentUserId = currentUserId
+                    preferences = StudioPreferences(app)
                 )
             }
         }
@@ -192,6 +166,7 @@ private fun AuthenticatedStudioShell(currentUserId: String) {
     val githubArtifacts by studioViewModel.githubArtifacts.collectAsStateWithLifecycle()
     val githubDownloadedApk by studioViewModel.githubDownloadedApk.collectAsStateWithLifecycle()
     val githubDownloadedAab by studioViewModel.githubDownloadedAab.collectAsStateWithLifecycle()
+    val githubDownloadedSourceZip by studioViewModel.githubDownloadedSourceZip.collectAsStateWithLifecycle()
     val githubSigningStatus by studioViewModel.githubSigningStatus.collectAsStateWithLifecycle()
     val githubPhase by studioViewModel.githubPhase.collectAsStateWithLifecycle()
     val githubStatusDetail by studioViewModel.githubStatusDetail.collectAsStateWithLifecycle()
@@ -531,6 +506,7 @@ private fun AuthenticatedStudioShell(currentUserId: String) {
                                 githubSigningStatus = githubSigningStatus,
                                 githubDownloadedApk = githubDownloadedApk,
                                 githubDownloadedAab = githubDownloadedAab,
+                                githubDownloadedSourceZip = githubDownloadedSourceZip,
                                 onToggleOrientation = { studioViewModel.togglePreviewOrientation() },
                                 onSelectDeviceSize = { studioViewModel.setPreviewDeviceSize(it) },
                                 onRefreshPreview = { studioViewModel.refreshPreview() },
@@ -554,6 +530,7 @@ private fun AuthenticatedStudioShell(currentUserId: String) {
                                 onGitHubPushAndBuild = { msg -> studioViewModel.pushActiveProjectAndTriggerActions(msg) },
                                 onGitHubRefresh = { studioViewModel.refreshGitHubStatus() },
                                 onGitHubDownloadArtifact = { art -> studioViewModel.downloadGitHubArtifact(art) },
+                                onGitHubDownloadSourceZip = { studioViewModel.downloadGitHubSourceZip() },
                                 onGitHubInstallApk = { studioViewModel.installDownloadedGitHubApk() },
                                 onGitHubShareFile = { file -> studioViewModel.shareDownloadedGitHubFile(file) }
                             )
@@ -579,6 +556,9 @@ private fun AuthenticatedStudioShell(currentUserId: String) {
                                 },
                                 onSelectExistingGitHubRepo = { studioViewModel.selectExistingGitHubRepo(it) },
                                 onSetGitHubAutoPush = { studioViewModel.setGitHubAutoPush(it) },
+                                onUpdateDeveloperProfile = { name, email ->
+                                    studioViewModel.updateDeveloperProfile(name, email)
+                                },
                                 onSaveProjectSettings = { name, pkg, lang, minSdk, targetSdk, verCode, verName, pHex, sHex, splash ->
                                     studioViewModel.updateProjectSettings(
                                         name, pkg, lang, minSdk, targetSdk, verCode, verName, pHex, sHex, splash

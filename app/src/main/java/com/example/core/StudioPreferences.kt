@@ -44,6 +44,7 @@ class StudioPreferences(private val context: Context) {
         val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
         val GITHUB_BRANCH = stringPreferencesKey("github_branch")
         val GITHUB_AUTO_PUSH = booleanPreferencesKey("github_auto_push_enabled")
+        val GITHUB_AUTO_PUSH_EXPLICIT = booleanPreferencesKey("github_auto_push_explicit")
     }
 
     val settingsFlow: Flow<StudioLocalSettings> = context.studioDataStore.data.map { prefs ->
@@ -96,12 +97,16 @@ class StudioPreferences(private val context: Context) {
             it[Keys.GITHUB_REPO_NAME] = repoName.trim()
             it[Keys.GITHUB_REPO_URL] = repoUrl.trim()
             it[Keys.GITHUB_BRANCH] = branch.trim().ifBlank { "main" }
+            if (it[Keys.GITHUB_AUTO_PUSH_EXPLICIT] != true) {
+                it[Keys.GITHUB_AUTO_PUSH] = true
+            }
         }
     }
 
     suspend fun setGitHubAutoPush(enabled: Boolean) {
         context.studioDataStore.edit {
             it[Keys.GITHUB_AUTO_PUSH] = enabled
+            it[Keys.GITHUB_AUTO_PUSH_EXPLICIT] = true
         }
     }
 
@@ -114,6 +119,7 @@ class StudioPreferences(private val context: Context) {
             it.remove(Keys.GITHUB_REPO_URL)
             it.remove(Keys.GITHUB_BRANCH)
             it[Keys.GITHUB_AUTO_PUSH] = false
+            it[Keys.GITHUB_AUTO_PUSH_EXPLICIT] = false
         }
     }
 }

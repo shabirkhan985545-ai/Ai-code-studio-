@@ -569,10 +569,10 @@ jobs:
         if: steps.check_signing.outputs.configured == 'true'
         run: ./gradlew bundleRelease --no-daemon
 
-      - name: Upload APK and AAB Artifacts
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AI-Code-Studio-Android-Builds
+          name: AI-Code-Studio-Builds
           path: |
             app/build/outputs/apk/**/*.apk
             app/build/outputs/bundle/**/*.aab

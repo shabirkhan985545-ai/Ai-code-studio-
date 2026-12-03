@@ -146,6 +146,7 @@ fun LivePreviewAndBuildScreen(
     githubSigningStatus: GitHubSigningSecretStatus?,
     githubDownloadedApk: File?,
     githubDownloadedAab: File?,
+    githubDownloadedSourceZip: File?,
     onToggleOrientation: () -> Unit,
     onSelectDeviceSize: (PreviewDeviceSize) -> Unit,
     onRefreshPreview: () -> Unit,
@@ -166,6 +167,7 @@ fun LivePreviewAndBuildScreen(
     onGitHubPushAndBuild: (String) -> Unit,
     onGitHubRefresh: () -> Unit,
     onGitHubDownloadArtifact: (GitHubArtifact) -> Unit,
+    onGitHubDownloadSourceZip: () -> Unit,
     onGitHubInstallApk: () -> Unit,
     onGitHubShareFile: (File) -> Unit
 ) {
@@ -230,6 +232,7 @@ fun LivePreviewAndBuildScreen(
                 githubSigningStatus = githubSigningStatus,
                 githubDownloadedApk = githubDownloadedApk,
                 githubDownloadedAab = githubDownloadedAab,
+                githubDownloadedSourceZip = githubDownloadedSourceZip,
                 onStartBuild = onStartBuild,
                 onCancelBuild = onCancelBuild,
                 onClearLogs = onClearLogs,
@@ -247,6 +250,7 @@ fun LivePreviewAndBuildScreen(
                 onGitHubPushAndBuild = onGitHubPushAndBuild,
                 onGitHubRefresh = onGitHubRefresh,
                 onGitHubDownloadArtifact = onGitHubDownloadArtifact,
+                onGitHubDownloadSourceZip = onGitHubDownloadSourceZip,
                 onGitHubInstallApk = onGitHubInstallApk,
                 onGitHubShareFile = onGitHubShareFile
             )
@@ -533,6 +537,7 @@ private fun BuildCenterPane(
     githubSigningStatus: GitHubSigningSecretStatus?,
     githubDownloadedApk: File?,
     githubDownloadedAab: File?,
+    githubDownloadedSourceZip: File?,
     onStartBuild: (BuildTargetType) -> Unit,
     onCancelBuild: () -> Unit,
     onClearLogs: () -> Unit,
@@ -550,6 +555,7 @@ private fun BuildCenterPane(
     onGitHubPushAndBuild: (String) -> Unit,
     onGitHubRefresh: () -> Unit,
     onGitHubDownloadArtifact: (GitHubArtifact) -> Unit,
+    onGitHubDownloadSourceZip: () -> Unit,
     onGitHubInstallApk: () -> Unit,
     onGitHubShareFile: (File) -> Unit
 ) {
@@ -791,9 +797,11 @@ private fun BuildCenterPane(
                 signingStatus = githubSigningStatus,
                 downloadedApk = githubDownloadedApk,
                 downloadedAab = githubDownloadedAab,
+                downloadedSourceZip = githubDownloadedSourceZip,
                 onPushAndBuild = onGitHubPushAndBuild,
                 onRefresh = onGitHubRefresh,
                 onDownloadArtifact = onGitHubDownloadArtifact,
+                onDownloadSourceZip = onGitHubDownloadSourceZip,
                 onInstallApk = onGitHubInstallApk,
                 onShareFile = onGitHubShareFile,
                 onOpenGitHubSettings = onOpenWorkerSettings

@@ -22,14 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -45,23 +46,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.filled.CloudUpload
 import com.example.core.StudioLocalSettings
-import com.example.core.signOut
 import com.example.data.GitHubService
 import com.example.data.GitHubSigningSecretStatus
 import com.example.model.CodeLanguage
@@ -78,8 +72,6 @@ import com.example.ui.theme.RoseError
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.TextSecondary
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 
 @Composable
 fun ProfileAndSettingsScreen(
@@ -99,6 +91,7 @@ fun ProfileAndSettingsScreen(
     onCreateOrSelectGitHubRepo: (String, Boolean) -> Unit,
     onSelectExistingGitHubRepo: (GitHubRepo) -> Unit,
     onSetGitHubAutoPush: (Boolean) -> Unit,
+    onUpdateDeveloperProfile: (String, String) -> Unit,
     onSaveProjectSettings: (
         name: String,
         packageName: String,
@@ -116,10 +109,12 @@ fun ProfileAndSettingsScreen(
     onSaveWorkerConfig: (url: String, token: String) -> Unit,
     onUpdateEditorPrefs: (fontSize: Int, autoSave: Boolean, wordWrap: Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val authUser = Firebase.auth.currentUser
+    var profileNameInput by remember(userProfile?.displayName, githubUser?.name) {
+        mutableStateOf(userProfile?.displayName ?: githubUser?.name ?: "Developer")
+    }
+    var profileEmailInput by remember(userProfile?.email) {
+        mutableStateOf(userProfile?.email.orEmpty())
+    }
 
     var workerUrlInput by remember(localSettings.buildWorkerUrl) { mutableStateOf(localSettings.buildWorkerUrl) }
     var workerTokenInput by remember(localSettings.buildWorkerToken) { mutableStateOf(localSettings.buildWorkerToken) }
@@ -156,7 +151,7 @@ fun ProfileAndSettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // User Profile Card
+        // Developer Profile Card (Local Room + GitHub Identity)
         item {
             Card(
                 modifier = Modifier
@@ -164,48 +159,77 @@ fun ProfileAndSettingsScreen(
                     .border(1.dp, StudioBorder, RoundedCornerShape(20.dp)),
                 colors = CardDefaults.cardColors(containerColor = StudioSurface)
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    val photoUrl = authUser?.photoUrl?.toString() ?: userProfile?.photoUrl
-                    if (!photoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = photoUrl,
-                            contentDescription = "User avatar",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(56.dp).clip(CircleShape)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(ElectricViolet.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.Person, contentDescription = null, tint = ElectricViolet)
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = authUser?.displayName ?: userProfile?.displayName ?: "Developer",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = authUser?.email ?: userProfile?.email ?: "Signed in with Google",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { signOut(credentialManager, scope) },
-                        modifier = Modifier.testTag("sign_out_button")
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoseError, modifier = Modifier.size(18.dp))
+                        val photoUrl = githubUser?.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: localSettings.githubAvatarUrl.takeIf { it.isNotBlank() }
+                            ?: userProfile?.photoUrl
+                        if (!photoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = photoUrl,
+                                contentDescription = "Developer avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(56.dp).clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(ElectricViolet.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Person, contentDescription = null, tint = ElectricViolet)
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userProfile?.displayName ?: githubUser?.name ?: "Developer",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = if (githubTokenConfigured) {
+                                    "GitHub @${githubUser?.login ?: localSettings.githubUsername.ifBlank { "connected" }}"
+                                } else {
+                                    "Local Studio Workspace · Connect GitHub below"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        StatusPill(
+                            text = if (githubTokenConfigured) "GitHub Ready" else "Local",
+                            color = if (githubTokenConfigured) EmeraldSuccess else CyanSpark
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = profileNameInput,
+                            onValueChange = { profileNameInput = it },
+                            label = { Text("Developer Name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("profile_name_input")
+                        )
+                        OutlinedTextField(
+                            value = profileEmailInput,
+                            onValueChange = { profileEmailInput = it },
+                            label = { Text("Email (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("profile_email_input")
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { onUpdateDeveloperProfile(profileNameInput, profileEmailInput) },
+                        modifier = Modifier.fillMaxWidth().testTag("save_profile_button")
+                    ) {
+                        Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sign Out", color = RoseError)
+                        Text("Save Developer Profile")
                     }
                 }
             }
@@ -479,7 +503,7 @@ fun ProfileAndSettingsScreen(
                     if (hasLocalKeystore) {
                         StatusPill("Keystore Ready: ${activeMeta?.alias ?: savedAlias} (${activeMeta?.keystoreType ?: "PKCS12"})", EmeraldSuccess)
                     } else {
-                        Text("No signing keystore on device yet. Passwords are stored locally and never sent to Firestore or AI.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("No signing keystore on device yet. Passwords are stored locally in Android private storage and never sent to AI.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
 
                     OutlinedTextField(value = ksAlias, onValueChange = { ksAlias = it }, label = { Text("Key Alias") }, singleLine = true, modifier = Modifier.fillMaxWidth())

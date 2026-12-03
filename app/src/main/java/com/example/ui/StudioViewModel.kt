@@ -8,10 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.StudioLocalSettings
 import com.example.core.StudioPreferences
 import com.example.data.AiStudioService
-import com.example.data.FirestoreStudioRepository
 import com.example.data.GitHubService
 import com.example.data.GitHubSigningSecretStatus
 import com.example.data.GradleBuildRunner
+import com.example.data.LocalStudioRepository
 import com.example.data.PreviewParser
 import com.example.data.ProjectFileManager
 import com.example.data.ProjectTemplates
@@ -49,9 +49,6 @@ import com.example.model.StageState
 import com.example.model.StudioProject
 import com.example.model.UserProfile
 import com.example.model.VersionSourceKind
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -61,7 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -92,14 +89,13 @@ data class EditorTab(
 @OptIn(ExperimentalCoroutinesApi::class)
 class StudioViewModel(
     private val appContext: Context,
-    private val repository: FirestoreStudioRepository,
+    private val repository: LocalStudioRepository,
     private val fileManager: ProjectFileManager,
     private val aiService: AiStudioService,
     private val signingManager: SigningManager,
     private val buildRunner: GradleBuildRunner,
     private val gitHubService: GitHubService,
-    private val preferences: StudioPreferences,
-    private val currentUserId: String
+    private val preferences: StudioPreferences
 ) : ViewModel() {
 
     private companion object {
@@ -109,25 +105,24 @@ class StudioViewModel(
     val localSettings: StateFlow<StudioLocalSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StudioLocalSettings())
 
-    val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
+    val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile()
         .catch { error ->
-            if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+            if (error is CancellationException) throw error
             Log.w(TAG, "Profile stream warning", error)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
-    val projectsState: StateFlow<ProjectsUiState> = repository.observeProjects(currentUserId)
+    val projectsState: StateFlow<ProjectsUiState> = repository.observeProjects()
         .map<List<StudioProject>, ProjectsUiState> { ProjectsUiState.Success(it) }
         .catch { error ->
-            val fsErr = unwrapFirestoreException(error)
-            if (fsErr == null && error is CancellationException) throw error
-            emit(ProjectsUiState.Error((fsErr ?: error).message ?: "Failed to load projects"))
+            if (error is CancellationException) throw error
+            emit(ProjectsUiState.Error(error.message ?: "Failed to load projects"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ProjectsUiState.Loading)
 
-    val signingConfigs: StateFlow<List<SigningConfigMeta>> = repository.observeSigningConfigs(currentUserId)
+    val signingConfigs: StateFlow<List<SigningConfigMeta>> = repository.observeSigningConfigs()
         .catch { error ->
-            if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+            if (error is CancellationException) throw error
             Log.w(TAG, "Signing configs stream warning", error)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -143,9 +138,9 @@ class StudioViewModel(
     val chatMessages: StateFlow<List<AiChatMessage>> = activeProject
         .flatMapLatest { proj ->
             if (proj == null) flowOf(emptyList())
-            else repository.observeChatMessages(currentUserId, proj.id)
+            else repository.observeChatMessages(proj.id)
                 .catch { error ->
-                    if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+                    if (error is CancellationException) throw error
                     Log.w(TAG, "Chat observe error", error)
                 }
         }
@@ -154,9 +149,9 @@ class StudioViewModel(
     val buildRecords: StateFlow<List<BuildRecord>> = activeProject
         .flatMapLatest { proj ->
             if (proj == null) flowOf(emptyList())
-            else repository.observeBuilds(currentUserId, proj.id)
+            else repository.observeBuilds(proj.id)
                 .catch { error ->
-                    if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+                    if (error is CancellationException) throw error
                     Log.w(TAG, "Build records observe error", error)
                 }
         }
@@ -165,9 +160,9 @@ class StudioViewModel(
     val projectVersions: StateFlow<List<ProjectVersionMeta>> = activeProject
         .flatMapLatest { proj ->
             if (proj == null) flowOf(emptyList())
-            else repository.observeProjectVersions(currentUserId, proj.id)
+            else repository.observeProjectVersions(proj.id)
                 .catch { error ->
-                    if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+                    if (error is CancellationException) throw error
                     Log.w(TAG, "Versions observe error", error)
                 }
         }
@@ -176,9 +171,9 @@ class StudioViewModel(
     val projectMemory: StateFlow<AiProjectMemory?> = activeProject
         .flatMapLatest { proj ->
             if (proj == null) flowOf(null)
-            else repository.observeProjectMemory(currentUserId, proj.id)
+            else repository.observeProjectMemory(proj.id)
                 .catch { error ->
-                    if (error is CancellationException && unwrapFirestoreException(error) == null) throw error
+                    if (error is CancellationException) throw error
                     Log.w(TAG, "Memory observe error", error)
                 }
         }
@@ -279,6 +274,9 @@ class StudioViewModel(
     private val _githubDownloadedAab = MutableStateFlow<File?>(null)
     val githubDownloadedAab: StateFlow<File?> = _githubDownloadedAab.asStateFlow()
 
+    private val _githubDownloadedSourceZip = MutableStateFlow<File?>(null)
+    val githubDownloadedSourceZip: StateFlow<File?> = _githubDownloadedSourceZip.asStateFlow()
+
     private val _githubSigningStatus = MutableStateFlow<GitHubSigningSecretStatus?>(null)
     val githubSigningStatus: StateFlow<GitHubSigningSecretStatus?> = _githubSigningStatus.asStateFlow()
 
@@ -298,15 +296,8 @@ class StudioViewModel(
     private var activeGitHubJob: Job? = null
 
     init {
-        val user = Firebase.auth.currentUser
-        if (user != null) {
-            viewModelScope.launch {
-                repository.ensureUserProfile(
-                    displayName = user.displayName ?: "Developer",
-                    email = user.email,
-                    photoUrl = user.photoUrl?.toString()
-                )
-            }
+        viewModelScope.launch {
+            repository.ensureUserProfile(displayName = "Developer")
         }
 
         viewModelScope.launch {
@@ -315,6 +306,16 @@ class StudioViewModel(
                     _activeProjectId.value = settings.activeProjectId
                 }
             }
+        }
+
+        viewModelScope.launch {
+            activeProject
+                .distinctUntilChangedBy { it?.id }
+                .collect { proj ->
+                    if (proj != null) {
+                        hydrateProjectWorkspace(proj)
+                    }
+                }
         }
 
         viewModelScope.launch {
@@ -340,8 +341,18 @@ class StudioViewModel(
         )
     }
 
-    private fun unwrapFirestoreException(error: Throwable): FirebaseFirestoreException? =
-        generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    fun updateDeveloperProfile(displayName: String, email: String) {
+        viewModelScope.launch {
+            repository.ensureUserProfile(
+                displayName = displayName.trim().ifBlank { "Developer" },
+                email = email.trim().takeIf { it.isNotBlank() }
+            ).onSuccess {
+                _statusBanner.value = "Updated developer profile"
+            }.onFailure { err ->
+                _statusBanner.value = err.message ?: "Unable to update profile"
+            }
+        }
+    }
 
     fun dismissBanner() {
         _statusBanner.value = null
@@ -371,28 +382,20 @@ class StudioViewModel(
 
     private suspend fun hydrateProjectWorkspace(project: StudioProject) {
         if (!fileManager.projectExistsOnDisk(project.id)) {
-            val cloudFiles = repository.fetchCloudFiles(project.id).getOrNull().orEmpty()
-            if (cloudFiles.isNotEmpty()) {
-                fileManager.writeAllFiles(
-                    project.id,
-                    cloudFiles.associate { it.relativePath to it.content }
-                )
-            } else {
-                val files = ProjectTemplates.generateFilesForTemplate(
-                    templateId = project.templateId.ifBlank { "notes" },
-                    appName = project.name,
-                    packageName = project.packageName,
-                    language = CodeLanguage.fromRaw(project.language),
-                    minSdk = project.minSdk.toInt(),
-                    targetSdk = project.targetSdk.toInt(),
-                    versionCode = project.versionCode.toInt(),
-                    versionName = project.versionName,
-                    primaryColorHex = project.primaryColorHex,
-                    secondaryColorHex = project.secondaryColorHex,
-                    splashEnabled = project.splashEnabled
-                )
-                fileManager.writeAllFiles(project.id, files)
-            }
+            val files = ProjectTemplates.generateFilesForTemplate(
+                templateId = project.templateId.ifBlank { "notes" },
+                appName = project.name,
+                packageName = project.packageName,
+                language = CodeLanguage.fromRaw(project.language),
+                minSdk = project.minSdk.toInt(),
+                targetSdk = project.targetSdk.toInt(),
+                versionCode = project.versionCode.toInt(),
+                versionName = project.versionName,
+                primaryColorHex = project.primaryColorHex,
+                secondaryColorHex = project.secondaryColorHex,
+                splashEnabled = project.splashEnabled
+            )
+            fileManager.writeAllFiles(project.id, files)
         }
         refreshWorkspaceState(project)
     }
@@ -462,7 +465,7 @@ class StudioViewModel(
             val tpl = ProjectTemplates.allTemplates.firstOrNull { it.id == templateId }
                 ?: ProjectTemplates.allTemplates.first()
             val cleanName = appName.trim().ifBlank { tpl.name }
-            val cleanPkg = FirestoreStudioRepository.sanitizePackageName(
+            val cleanPkg = LocalStudioRepository.sanitizePackageName(
                 packageName.ifBlank { tpl.defaultPackage }
             )
             val files = ProjectTemplates.generateFilesForTemplate(
@@ -474,7 +477,7 @@ class StudioViewModel(
                 secondaryColorHex = tpl.secondaryColorHex
             )
             val proj = StudioProject(
-                userId = currentUserId,
+                userId = "local_dev",
                 name = cleanName,
                 packageName = cleanPkg,
                 description = tpl.tagline,
@@ -487,7 +490,6 @@ class StudioViewModel(
             val res = repository.createProject(proj)
             res.onSuccess { newId ->
                 fileManager.writeAllFiles(newId, files)
-                repository.syncProjectFiles(newId, files)
                 val createdProj = proj.copy(id = newId)
                 createSnapshotInternal(createdProj, "Template Baseline (${tpl.name})", VersionSourceKind.TEMPLATE, 1L)
                 repository.saveProjectMemory(
@@ -503,6 +505,7 @@ class StudioViewModel(
                 refreshWorkspaceState(createdProj)
                 _statusBanner.value = "Created '$cleanName' (${files.size} files)"
                 onCreated()
+                triggerAutoPushIfReady(createdProj, "Create Template App: $cleanName")
             }.onFailure { err ->
                 _statusBanner.value = "Failed to create project: ${err.localizedMessage}"
             }
@@ -546,7 +549,7 @@ class StudioViewModel(
                 updateOneClickStage(OneClickStage.CREATING_PROJECT_FILES, StageState.ACTIVE, "Writing ${output.files.size} source & Gradle files...")
                 _aiTaskState.value = AiTaskState.Running("5/7 Creating Project Files...")
                 val proj = StudioProject(
-                    userId = currentUserId,
+                    userId = "local_dev",
                     name = output.appName,
                     packageName = output.packageName,
                     description = output.summary,
@@ -559,8 +562,7 @@ class StudioViewModel(
                 val createdId = repository.createProject(proj).getOrThrow()
                 val createdProj = proj.copy(id = createdId)
                 fileManager.writeAllFiles(createdId, output.files)
-                repository.syncProjectFiles(createdId, output.files)
-                updateOneClickStage(OneClickStage.CREATING_PROJECT_FILES, StageState.COMPLETED, "${output.files.size} files saved & synced")
+                updateOneClickStage(OneClickStage.CREATING_PROJECT_FILES, StageState.COMPLETED, "${output.files.size} files saved")
 
                 // Stage 6: Checking Errors (with automatic fix pass if diagnostics detect errors)
                 updateOneClickStage(OneClickStage.CHECKING_ERRORS, StageState.ACTIVE, "Running static & structure diagnostics...")
@@ -572,9 +574,6 @@ class StudioViewModel(
                     runCatching {
                         val fixOut = aiService.fixDiagnostics(createdProj, output.files, diagnostics)
                         fixOut.updatedFiles.forEach { (p, c) -> fileManager.writeFile(createdId, p, c) }
-                        if (fixOut.updatedFiles.isNotEmpty()) {
-                            repository.syncProjectFiles(createdId, fixOut.updatedFiles)
-                        }
                         diagnostics = fileManager.analyzeProjectFiles(createdId)
                         errorCount = diagnostics.count { it.severity == DiagnosticSeverity.ERROR }
                     }
@@ -623,7 +622,6 @@ class StudioViewModel(
                     }
                 }
                 fileManager.writeAllFiles(createdId, mergedGeneratedFiles)
-                repository.syncProjectFiles(createdId, mergedGeneratedFiles)
 
                 selectProject(createdId)
                 _openTabs.value = emptyList()
@@ -677,9 +675,6 @@ class StudioViewModel(
 
                 val totalFiles = fileManager.countFiles(proj.id)
                 repository.updateProject(proj.copy(fileCount = totalFiles.toLong()))
-                if (result.updatedFiles.isNotEmpty()) {
-                    repository.syncProjectFiles(proj.id, result.updatedFiles)
-                }
 
                 // Update persistent AI Project Memory preserving prior features + architecture
                 val mergedFeatures = ((mem?.preservedFeatures.orEmpty()) + result.addedFeatures).distinct().take(30)
@@ -789,9 +784,6 @@ class StudioViewModel(
                 }
                 _lastAiChangedFiles.value = diffs
 
-                if (fixResult.updatedFiles.isNotEmpty()) {
-                    repository.syncProjectFiles(proj.id, fixResult.updatedFiles)
-                }
                 val totalFiles = fileManager.countFiles(proj.id)
                 repository.updateProject(proj.copy(fileCount = totalFiles.toLong()))
 
@@ -904,7 +896,6 @@ class StudioViewModel(
                     }
                 }
                 val restoredFiles = fileManager.listAllTextFiles(proj.id)
-                repository.syncProjectFiles(proj.id, restoredFiles)
                 repository.updateProject(proj.copy(fileCount = restoredFiles.size.toLong()))
                 _openTabs.value = _openTabs.value.map { tab ->
                     restoredFiles[tab.relativePath]?.let { tab.copy(content = it, dirty = false) } ?: tab
@@ -973,10 +964,8 @@ class StudioViewModel(
             if (it.relativePath == tab.relativePath) it.copy(dirty = false) else it
         }
         refreshWorkspaceState(proj)
-        viewModelScope.launch {
-            repository.syncProjectFiles(proj.id, mapOf(tab.relativePath to tab.content))
-        }
         _statusBanner.value = "Saved ${tab.relativePath}"
+        triggerAutoPushIfReady(proj, "Update ${tab.relativePath}")
     }
 
     fun undoEditor() {
@@ -1141,16 +1130,17 @@ class StudioViewModel(
     fun duplicateProject(source: StudioProject, newName: String, newPackage: String) {
         viewModelScope.launch {
             val cleanName = newName.trim().ifBlank { "${source.name} Copy" }.take(60)
-            val cleanPkg = FirestoreStudioRepository.sanitizePackageName(
+            val cleanPkg = LocalStudioRepository.sanitizePackageName(
                 newPackage.ifBlank { "${source.packageName}.copy" }
             )
             val duplicatedMeta = source.copy(
                 id = "",
+                userId = "local_dev",
                 name = cleanName,
                 packageName = cleanPkg,
                 lastBuildStatus = BuildStatus.IDLE.name,
-                createdAt = null,
-                updatedAt = null
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
             )
             repository.createProject(duplicatedMeta).onSuccess { targetId ->
                 runCatching {
@@ -1161,9 +1151,7 @@ class StudioViewModel(
                         newPackage = cleanPkg,
                         newAppName = cleanName
                     )
-                    val allNewFiles = fileManager.listAllTextFiles(targetId)
                     repository.updateProject(duplicatedMeta.copy(id = targetId, fileCount = count.toLong()))
-                    repository.syncProjectFiles(targetId, allNewFiles)
 
                     val srcMem = projectMemory.value
                     repository.saveProjectMemory(
@@ -1196,11 +1184,6 @@ class StudioViewModel(
             val updated = project.copy(name = cleanName)
             repository.updateProject(updated).onSuccess {
                 fileManager.renameProjectOnDisk(project.id, cleanName)
-                val updatedFiles = fileManager.listAllTextFiles(project.id)
-                    .filterKeys { it.endsWith("strings.xml") || it.endsWith("settings.gradle.kts") || it.endsWith("settings.gradle") }
-                if (updatedFiles.isNotEmpty()) {
-                    repository.syncProjectFiles(project.id, updatedFiles)
-                }
                 if (activeProject.value?.id == project.id) {
                     refreshWorkspaceState(updated)
                 }
@@ -1263,7 +1246,6 @@ class StudioViewModel(
                 )
                 val restoredCount = fileManager.restoreVersionSnapshotArchive(proj.id, version.id)
                 val allFiles = fileManager.listAllTextFiles(proj.id)
-                repository.syncProjectFiles(proj.id, allFiles)
                 repository.updateProject(proj.copy(fileCount = restoredCount.toLong()))
                 _openTabs.value = _openTabs.value.mapNotNull { tab ->
                     allFiles[tab.relativePath]?.let { tab.copy(content = it, dirty = false) }
@@ -1278,7 +1260,7 @@ class StudioViewModel(
 
     fun deleteProjectVersion(version: ProjectVersionMeta) {
         viewModelScope.launch {
-            repository.deleteProjectVersion(version.projectId, version.id).onSuccess {
+            repository.deleteProjectVersion(version.id).onSuccess {
                 fileManager.deleteVersionSnapshotArchive(version.projectId, version.id)
                 refreshStorageTelemetry()
                 _statusBanner.value = "Deleted version v${version.versionNumber}"
@@ -1322,9 +1304,9 @@ class StudioViewModel(
         viewModelScope.launch {
             val cleanName = projectName.trim().ifBlank { "ImportedApp" }
             val proj = StudioProject(
-                userId = currentUserId,
+                userId = "local_dev",
                 name = cleanName,
-                packageName = FirestoreStudioRepository.sanitizePackageName("com.studio.$cleanName"),
+                packageName = LocalStudioRepository.sanitizePackageName("com.studio.$cleanName"),
                 description = "Imported Android Studio ZIP project",
                 language = CodeLanguage.KOTLIN.name,
                 templateId = "imported_zip"
@@ -1335,7 +1317,6 @@ class StudioViewModel(
                     val importedProj = proj.copy(id = newId, fileCount = count.toLong())
                     repository.updateProject(importedProj)
                     val importedFiles = fileManager.listAllTextFiles(newId)
-                    repository.syncProjectFiles(newId, importedFiles)
                     createSnapshotInternal(importedProj, "Imported ZIP Baseline", VersionSourceKind.IMPORT, 1L)
                     repository.saveProjectMemory(
                         projectId = newId,
@@ -1371,14 +1352,14 @@ class StudioViewModel(
         val proj = activeProject.value ?: return
         val updated = proj.copy(
             name = name.trim().ifBlank { proj.name },
-            packageName = FirestoreStudioRepository.sanitizePackageName(packageName),
+            packageName = LocalStudioRepository.sanitizePackageName(packageName),
             language = language.name,
             minSdk = minSdk.toLong().coerceIn(21L, 36L),
             targetSdk = targetSdk.toLong().coerceIn(24L, 36L),
             versionCode = versionCode.toLong().coerceAtLeast(1L),
             versionName = versionName.trim().ifBlank { "1.0.0" },
-            primaryColorHex = FirestoreStudioRepository.normalizeHex(primaryHex, proj.primaryColorHex),
-            secondaryColorHex = FirestoreStudioRepository.normalizeHex(secondaryHex, proj.secondaryColorHex),
+            primaryColorHex = LocalStudioRepository.normalizeHex(primaryHex, proj.primaryColorHex),
+            secondaryColorHex = LocalStudioRepository.normalizeHex(secondaryHex, proj.secondaryColorHex),
             splashEnabled = splashEnabled
         )
         viewModelScope.launch {
@@ -1463,7 +1444,6 @@ class StudioViewModel(
                 _lastArtifactFile.value = outcome.artifactFile
                 if (buildId != null) {
                     repository.updateBuildRecord(
-                        projectId = proj.id,
                         buildId = buildId,
                         status = outcome.status,
                         durationMs = outcome.durationMs,
@@ -1482,7 +1462,6 @@ class StudioViewModel(
                 _lastBuildStatus.value = BuildStatus.CANCELLED
                 if (buildId != null) {
                     repository.updateBuildRecord(
-                        projectId = proj.id,
                         buildId = buildId,
                         status = BuildStatus.CANCELLED,
                         durationMs = 0L,
@@ -1646,6 +1625,9 @@ class StudioViewModel(
         _githubCommits.value = emptyList()
         _githubWorkflowRuns.value = emptyList()
         _githubArtifacts.value = emptyList()
+        _githubDownloadedApk.value = null
+        _githubDownloadedAab.value = null
+        _githubDownloadedSourceZip.value = null
         _githubSigningStatus.value = null
         _githubErrors.value = emptyList()
         _githubPhase.value = GitHubWorkflowPhase.IDLE
@@ -1783,6 +1765,25 @@ class StudioViewModel(
                 _githubPhase.value = GitHubWorkflowPhase.IDLE
                 _githubStatusDetail.value = "Workflow status: ${latest.status}"
             }
+        }
+    }
+
+    private fun triggerAutoPushIfReady(proj: StudioProject, commitMessage: String) {
+        val settings = localSettings.value
+        if (!settings.githubAutoPushEnabled ||
+            !gitHubService.hasToken() ||
+            settings.githubRepoOwner.isBlank() ||
+            settings.githubRepoName.isBlank() ||
+            _githubBusy.value
+        ) {
+            return
+        }
+        val blockingErrors = fileManager.analyzeProjectFiles(proj.id).count { it.severity == DiagnosticSeverity.ERROR }
+        if (blockingErrors > 0) return
+
+        activeGitHubJob?.cancel()
+        activeGitHubJob = viewModelScope.launch {
+            pushProjectAndTriggerActionsInternal(proj, commitMessage)
         }
     }
 
@@ -1945,6 +1946,34 @@ class StudioViewModel(
                 .onFailure { err ->
                     _githubStatusDetail.value = err.message ?: "Artifact download failed"
                     _statusBanner.value = err.message ?: "Artifact download failed"
+                }
+            _githubBusy.value = false
+        }
+    }
+
+    fun downloadGitHubSourceZip() {
+        val token = gitHubService.getToken()
+        val settings = localSettings.value
+        val owner = settings.githubRepoOwner
+        val repo = settings.githubRepoName
+        val branch = settings.githubBranch.ifBlank { "main" }
+        if (token.isNullOrBlank() || owner.isBlank() || repo.isBlank()) {
+            _statusBanner.value = "Connect GitHub token and select a repository first."
+            return
+        }
+        viewModelScope.launch {
+            _githubBusy.value = true
+            _githubStatusDetail.value = "Downloading $owner/$repo ($branch) source ZIP..."
+            gitHubService.downloadRepositorySourceZip(token, owner, repo, branch)
+                .onSuccess { zipFile ->
+                    _githubDownloadedSourceZip.value = zipFile
+                    _githubStatusDetail.value = "Source ZIP ready: ${zipFile.name} (${zipFile.length() / 1024} KB)"
+                    _statusBanner.value = "Downloaded ${zipFile.name} (${zipFile.length() / 1024} KB)"
+                    buildRunner.shareArtifact(zipFile)
+                }
+                .onFailure { err ->
+                    _githubStatusDetail.value = err.message ?: "Source ZIP download failed"
+                    _statusBanner.value = err.message ?: "Source ZIP download failed"
                 }
             _githubBusy.value = false
         }

@@ -1,11 +1,5 @@
 package com.example.model
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
 enum class CodeLanguage(val displayName: String, val ext: String) {
     KOTLIN("Kotlin", "kt"),
     JAVA("Java", "java");
@@ -53,25 +47,21 @@ enum class ChatRole {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "local_dev",
+    val userId: String = "local_dev",
     val displayName: String = "Developer",
     val email: String? = null,
     val photoUrl: String? = null,
     val preferredLanguage: String = CodeLanguage.KOTLIN.name,
     val buildWorkerUrl: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class StudioProject(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val name: String = "",
     val packageName: String = "com.studio.myapp",
     val description: String = "",
@@ -86,58 +76,50 @@ data class StudioProject(
     val splashEnabled: Boolean = true,
     val fileCount: Long = 0L,
     val lastBuildStatus: String = BuildStatus.IDLE.name,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class ProjectFileDoc(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val projectId: String = "",
     val relativePath: String = "",
     val content: String = "",
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class AiChatMessage(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val projectId: String = "",
     val role: String = ChatRole.USER.name,
     val text: String = "",
     val modifiedFiles: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class BuildRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val projectId: String = "",
     val targetType: String = BuildTargetType.DEBUG_APK.name,
     val status: String = BuildStatus.IDLE.name,
     val durationMs: Long = 0L,
     val summary: String = "",
     val artifactPath: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class SigningConfigMeta(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val alias: String = "release",
+    val id: String = "",
+    val userId: String = "local_dev",
+    val alias: String = "upload",
     val keystoreType: String = "PKCS12",
     val subjectDn: String = "CN=Developer, O=AI Code Studio, C=US",
     val hasLocalKeystore: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class ProjectFileNode(
@@ -229,31 +211,27 @@ enum class VersionSourceKind(val displayName: String) {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class ProjectVersionMeta(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val projectId: String = "",
     val versionNumber: Long = 1L,
     val label: String = "Snapshot",
     val sourceKind: String = VersionSourceKind.MANUAL.name,
     val fileCount: Long = 0L,
     val sizeBytes: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Long = System.currentTimeMillis()
 )
 
-@Keep
-@IgnoreExtraProperties
 data class AiProjectMemory(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_dev",
     val projectId: String = "",
     val architectureSummary: String = "",
     val preservedFeatures: List<String> = emptyList(),
     val keyFileRoles: List<String> = emptyList(),
     val lastModifiedSummary: String = "",
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 enum class OneClickStage(val stepIndex: Int, val label: String) {

@@ -94,9 +94,11 @@ fun GitHubBuildCard(
     signingStatus: GitHubSigningSecretStatus?,
     downloadedApk: File?,
     downloadedAab: File?,
+    downloadedSourceZip: File?,
     onPushAndBuild: (String) -> Unit,
     onRefresh: () -> Unit,
     onDownloadArtifact: (GitHubArtifact) -> Unit,
+    onDownloadSourceZip: () -> Unit,
     onInstallApk: () -> Unit,
     onShareFile: (File) -> Unit,
     onOpenGitHubSettings: () -> Unit
@@ -290,29 +292,47 @@ fun GitHubBuildCard(
                 }
             }
 
-            // Latest Workflow Run Link
-            runs.firstOrNull()?.let { latestRun ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(StudioCharcoal)
-                        .clickable {
-                            if (latestRun.htmlUrl.isNotBlank()) {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestRun.htmlUrl))) }
-                            }
+            // Workflow Build History (up to 5 recent GitHub Actions runs)
+            if (runs.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("GitHub Workflow Build History", style = MaterialTheme.typography.labelLarge, color = CyanSpark)
+                    runs.take(5).forEach { run ->
+                        val runStatusLabel = run.conclusion ?: run.status
+                        val runColor = when (run.conclusion) {
+                            "success" -> EmeraldSuccess
+                            "failure", "cancelled", "timed_out" -> RoseError
+                            else -> CyanSpark
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Latest Run #${latestRun.id} (${latestRun.event}) · ${latestRun.conclusion ?: latestRun.status}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "View Workflow Run", tint = TextMuted, modifier = Modifier.size(14.dp))
+                        val buildDate = run.createdAtIso.take(16).replace("T", " ")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioCharcoal)
+                                .clickable {
+                                    if (run.htmlUrl.isNotBlank()) {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(run.htmlUrl))) }
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Run #${run.id} · ${run.headSha.take(7)} (${run.event})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (buildDate.isNotBlank()) buildDate else "Queued",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                            StatusPill(runStatusLabel, runColor)
+                        }
+                    }
                 }
             }
 
@@ -321,6 +341,7 @@ fun GitHubBuildCard(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("GitHub Build Artifacts", style = MaterialTheme.typography.labelLarge, color = EmeraldSuccess)
                     artifacts.forEach { art ->
+                        val artDate = art.createdAtIso.take(16).replace("T", " ")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -334,7 +355,7 @@ fun GitHubBuildCard(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(art.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "${art.sizeInBytes / 1024} KB · ${if (art.expired) "Expired" else "Ready to download"}",
+                                    text = "${art.sizeInBytes / 1024} KB · ${if (art.expired) "Expired" else "Ready"}${if (artDate.isNotBlank()) " · $artDate" else ""}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
@@ -356,6 +377,11 @@ fun GitHubBuildCard(
 
             // Extracted & Verified APK / AAB Actions
             if (downloadedApk != null && downloadedApk.exists()) {
+                Text(
+                    text = "APK: ${downloadedApk.name} (${downloadedApk.length() / 1024} KB)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldSuccess
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = onInstallApk,
@@ -388,7 +414,32 @@ fun GitHubBuildCard(
                 ) {
                     Icon(Icons.Filled.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download / Share AAB (${downloadedAab.name})")
+                    Text("Share / Download AAB (${downloadedAab.name}, ${downloadedAab.length() / 1024} KB)")
+                }
+            }
+
+            // Complete Repository Source Code ZIP Download
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onDownloadSourceZip,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("github_download_source_zip_button")
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Download GitHub Source ZIP")
+                }
+                if (downloadedSourceZip != null && downloadedSourceZip.exists()) {
+                    OutlinedButton(
+                        onClick = { onShareFile(downloadedSourceZip) },
+                        modifier = Modifier.testTag("github_share_source_zip_button")
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("${downloadedSourceZip.length() / 1024} KB")
+                    }
                 }
             }
 
