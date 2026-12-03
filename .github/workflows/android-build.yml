@@ -1,0 +1,77 @@
+name: Android APK and AAB Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set Up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set Up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set Up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant Gradle Permission
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Configure Release Signing Secrets
+        id: check_signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
+            {
+              echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks"
+              echo "STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+              echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-upload}"
+            } >> "$GITHUB_ENV"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured for alias ${ANDROID_KEY_ALIAS:-upload}."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are not configured. Skipping signed Release APK/AAB and keeping Debug APK."
+          fi
+
+      - name: Build Release APK
+        if: steps.check_signing.outputs.configured == 'true'
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Build Release AAB
+        if: steps.check_signing.outputs.configured == 'true'
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Upload APK and AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Code-Studio-Android-Builds
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14

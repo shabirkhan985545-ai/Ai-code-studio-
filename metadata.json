@@ -1,0 +1,6 @@
+{
+  "name": "AI Code Studio",
+  "description": "AI-powered Android IDE and prompt-to-project builder with live code editor, interactive preview, signing manager, and Gradle APK/AAB build pipeline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

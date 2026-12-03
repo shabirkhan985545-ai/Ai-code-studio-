@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">AI Code Studio</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_projects">Projects</string>
+    <string name="nav_ai_builder">AI Builder</string>
+    <string name="nav_editor">Editor</string>
+    <string name="nav_profile">Profile</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="prompt_placeholder">Describe the Android app you want to create...</string>
+    <string name="generate_app">Generate App</string>
+    <string name="build_apk">Build APK</string>
+    <string name="build_aab">Build AAB</string>
+    <string name="install_apk">Install APK</string>
+    <string name="clear_terminal">Clear Terminal</string>
+    <string name="copy_logs">Copy Logs</string>
+</resources>
